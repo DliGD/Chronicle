@@ -1904,6 +1904,48 @@ impl LocalRepository {
         self.recover_snapshot_operations()
     }
 
+    /// Permanently removes local recycled snapshot archives and their deletion records.
+    ///
+    /// Unlike `purge_recycled_snapshot`, this also removes the local deletion facts.
+    /// Only committed records are accepted; missing archive files are treated as already removed.
+    ///
+    /// # Errors
+    /// Returns an error if any record is invalid/uncommitted or filesystem I/O fails.
+    pub fn permanently_delete_recycled_snapshots(&self, operation_ids: &[String]) -> Result<()> {
+        let mut targets = Vec::with_capacity(operation_ids.len());
+        let mut seen = std::collections::HashSet::new();
+
+        // Validate every requested record before deleting any files.
+        for operation_id in operation_ids {
+            if !seen.insert(operation_id) {
+                continue;
+            }
+            let archive_path = self.snapshot_recycle_path(operation_id)?;
+            let deletion = self.read_snapshot_deletion(operation_id)?;
+            if !deletion.committed {
+                return Err(StorageError::RestoreConflict(operation_id.clone()));
+            }
+            let record_path = self
+                .snapshot_operations_dir()
+                .join(format!("{operation_id}.json"));
+            targets.push((archive_path, record_path));
+        }
+
+        for (archive_path, record_path) in targets {
+            match fs::remove_file(&archive_path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            match fs::remove_file(&record_path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }
+
     /// Verifies a snapshot archive against its SHA-256 hash.
     ///
     /// # Errors

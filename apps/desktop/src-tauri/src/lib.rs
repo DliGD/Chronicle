@@ -170,6 +170,7 @@ pub fn run() {
             snapshot_sync::restore_remote_snapshot_recovery,
             snapshot_sync::restore_snapshot_recovery,
             snapshot_sync::purge_snapshot_recovery,
+            snapshot_sync::permanently_delete_snapshot_recovery,
             commands::read_device,
             commands::rename_device,
             commands::reset_device_identity,

@@ -540,6 +540,22 @@ pub fn list_snapshot_recovery(state: State<'_, AppState>) -> Result<Vec<Snapshot
         .list_snapshot_deletions()
         .map_err(|error| error.to_string())
 }
+
+#[tauri::command(async)]
+pub fn permanently_delete_snapshot_recovery(
+    state: State<'_, AppState>,
+    operation_ids: Vec<String>,
+) -> Result<(), String> {
+    if operation_ids.is_empty() {
+        return Err("请先选择要彻底清理的本机回收记录".into());
+    }
+    state
+        .repository
+        .lock()
+        .map_err(|_| "资料库状态不可用")?
+        .permanently_delete_recycled_snapshots(&operation_ids)
+        .map_err(|error| error.to_string())
+}
 #[tauri::command(async)]
 pub fn restore_snapshot_recovery(
     state: State<'_, AppState>,

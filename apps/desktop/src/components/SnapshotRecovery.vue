@@ -17,6 +17,8 @@ const error = ref("");
 const selectedSources = ref<string[]>([]);
 const purgeLocal = ref(true);
 const confirming = ref<RecoveryItem>();
+const confirmingBulk = ref(false);
+const selectedLocalIds = ref<string[]>([]);
 const outcomes = ref<OperationResult[]>([]);
 const remoteResults = ref<RemoteRecovery[]>([]);
 const sources = enabledCloudSources(cloudSettings);
@@ -24,6 +26,7 @@ async function load(): Promise<void> {
   if (!isTauri()) return;
   try {
     items.value = (await invoke<RecoveryItem[]>("list_snapshot_recovery")).map((record) => ({ ...record, local: true })); mergeRemote();
+    selectedLocalIds.value = selectedLocalIds.value.filter((id) => items.value.some((item) => item.local && item.operationId === id));
     const local = await deviceRepository.read();
     const known = (await readKnownDevices()).flatMap((source) => source.devices).sort((a, b) => b.revision - a.revision);
     knownDevices.value = [local, ...known.filter((device, index) => device.id !== local.id && known.findIndex((candidate) => candidate.id === device.id) === index)];
@@ -62,6 +65,28 @@ async function purge(): Promise<void> {
   catch (cause) { error.value = t(String(cause)); }
   finally { busy.value = false; }
 }
+function allLocalSelected(): boolean {
+  const ids = items.value.filter((item) => item.local).map((item) => item.operationId);
+  return ids.length > 0 && ids.every((id) => selectedLocalIds.value.includes(id));
+}
+function toggleAllLocal(): void {
+  const ids = items.value.filter((item) => item.local).map((item) => item.operationId);
+  selectedLocalIds.value = allLocalSelected() ? [] : ids;
+}
+async function permanentlyDeleteSelected(): Promise<void> {
+  const operationIds = [...selectedLocalIds.value];
+  confirmingBulk.value = false;
+  if (!operationIds.length) return;
+  busy.value = true; error.value = "";
+  try {
+    await invoke("permanently_delete_snapshot_recovery", { operationIds });
+    selectedLocalIds.value = [];
+    await load();
+    emit("changed");
+  }
+  catch (cause) { error.value = t(String(cause)); }
+  finally { busy.value = false; }
+}
 onMounted(load);
 </script>
 
@@ -71,18 +96,21 @@ onMounted(load);
     <button class="snapshot-control" :disabled="busy || !sources.length" @click="readCloud"><RefreshCw :size="14" />{{ t('读取云端回收区') }}</button>
     <p v-for="source in remoteResults.filter((source) => source.error)" :key="source.sourceId" role="alert">{{ source.sourceName }}：{{ t(source.error!) }}</p>
     <div class="purge-targets"><span>{{ t('永久清理位置') }}</span><label><input v-model="purgeLocal" type="checkbox" />{{ t('本机') }}</label><label v-for="source in sources" :key="source.id"><input v-model="selectedSources" type="checkbox" :value="source.id" />{{ source.name }}</label></div>
+    <div class="bulk-cleanup"><label><input type="checkbox" :checked="allLocalSelected()" :disabled="busy || !items.some((item) => item.local)" @change="toggleAllLocal" />{{ t('全选本机记录') }}</label><button class="snapshot-control danger" :disabled="busy || !selectedLocalIds.length" @click="confirmingBulk = true"><Trash2 :size="14" />{{ t('彻底清理') }}<span v-if="selectedLocalIds.length">（{{ selectedLocalIds.length }}）</span></button></div>
     <p v-if="error" role="alert">{{ error }}</p>
-    <div v-for="item in items" :key="item.operationId" class="recovery-item"><span><b>{{ item.snapshot.title }}</b><small>{{ new Date(item.snapshot.created_at_ms).toLocaleString(locale) }} · {{ deviceLabel(item.snapshot.device_id, item.snapshot.device_name, knownDevices) }}</small><small>{{ t('删除设备') }}：{{ deviceLabel(item.device.id, item.device.name, knownDevices) }} · {{ t(item.reason === 'retention' ? '保留策略清理' : '手动删除') }}</small><small v-if="item.local && item.purged">{{ t('本机文件已永久清理；删除记录保留') }}</small><small v-if="item.conflict">{{ t('删除与锁定或元数据修改冲突，保留内容') }}</small><small v-if="item.restoreCommitted && item.restoredSnapshot">{{ t('已恢复为新节点') }} · {{ item.restoredSnapshot.id.slice(0, 8) }}</small></span><div><button class="snapshot-control" :disabled="busy || Boolean(item.conflict) || (item.purged && !item.remoteSources?.length) || (!item.local && !item.remoteSources?.length) || item.restoreCommitted" @click="restore(item)"><RotateCcw :size="14" />{{ t('恢复') }}</button><button class="snapshot-control danger" :disabled="busy || (!(purgeLocal && item.local) && !selectedSources.length)" @click="confirming = item"><Trash2 :size="14" />{{ t('永久清理') }}</button></div></div>
+    <div v-for="item in items" :key="item.operationId" class="recovery-item"><label v-if="item.local" class="recovery-select"><input v-model="selectedLocalIds" type="checkbox" :value="item.operationId" :disabled="busy" /></label><span><b>{{ item.snapshot.title }}</b><small>{{ new Date(item.snapshot.created_at_ms).toLocaleString(locale) }} · {{ deviceLabel(item.snapshot.device_id, item.snapshot.device_name, knownDevices) }}</small><small>{{ t('删除设备') }}：{{ deviceLabel(item.device.id, item.device.name, knownDevices) }} · {{ t(item.reason === 'retention' ? '保留策略清理' : '手动删除') }}</small><small v-if="item.local && item.purged">{{ t('本机文件已永久清理；删除记录保留') }}</small><small v-if="item.conflict">{{ t('删除与锁定或元数据修改冲突，保留内容') }}</small><small v-if="item.restoreCommitted && item.restoredSnapshot">{{ t('已恢复为新节点') }} · {{ item.restoredSnapshot.id.slice(0, 8) }}</small></span><div><button class="snapshot-control" :disabled="busy || Boolean(item.conflict) || (item.purged && !item.remoteSources?.length) || (!item.local && !item.remoteSources?.length) || item.restoreCommitted" @click="restore(item)"><RotateCcw :size="14" />{{ t('恢复') }}</button><button class="snapshot-control danger" :disabled="busy || (!(purgeLocal && item.local) && !selectedSources.length)" @click="confirming = item"><Trash2 :size="14" />{{ t('永久清理') }}</button></div></div>
     <p v-if="!items.length">{{ t('快照回收区为空') }}</p>
     <p v-for="(outcome, index) in outcomes" :key="index" role="status">{{ outcome.sourceId === 'local' ? t('本机') : sources.find((source) => source.id === outcome.sourceId)?.name || outcome.sourceId }}：{{ t(outcome.error || '已完成') }}</p>
     <ConfirmDialog v-if="confirming" :title="t('永久清理')" :message="t('永久删除所选位置的回收快照文件，无法恢复。删除记录仍会保留，旧节点不会复活。未选位置不会清理。')" destructive @cancel="confirming = undefined" @confirm="purge" />
+    <ConfirmDialog v-if="confirmingBulk" :title="t('彻底清理')" :message="t('即将彻底清理 {count} 条本机回收记录。对应快照文件和回收记录都会被删除，无法恢复。', { count: selectedLocalIds.length })" :confirm-label="t('彻底清理')" destructive :busy="busy" @cancel="confirmingBulk = false" @confirm="permanentlyDeleteSelected" />
   </section>
 </template>
 
 <style scoped>
 .snapshot-recovery { margin-top: 28px; } h3 { font-size: 18px; } .heading p { color: var(--text-3); font-size: 11px; line-height: 1.6; }
 .purge-targets { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 11px; margin: 16px 0; } .purge-targets label { display: flex; gap: 6px; align-items: center; }
-.recovery-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border: 1px solid var(--border); border-bottom-width: 0; } .recovery-item:last-of-type { border-bottom-width: 1px; }
+.bulk-cleanup { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; font-size: 11px; } .bulk-cleanup label, .recovery-select { display: flex; align-items: center; gap: 7px; }
+.recovery-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; border: 1px solid var(--border); border-bottom-width: 0; } .recovery-select { flex: 0 0 auto; } .recovery-item:last-of-type { border-bottom-width: 1px; }
 .recovery-item span { display: grid; gap: 5px; min-width: 0; } .recovery-item b { font-size: 12px; } small { color: var(--text-3); font-size: 10px; overflow-wrap: anywhere; } .recovery-item > div { display: flex; gap: 8px; } .danger { color: var(--danger); background: var(--danger-soft); } [role="alert"] { color: var(--danger); font-size: 12px; }
 @media (max-width: 700px) { .recovery-item { align-items: flex-start; flex-direction: column; } }
 </style>
