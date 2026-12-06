@@ -81,6 +81,7 @@ const snapshots = ref<SnapshotRecord[]>([]);
 const selectedCategoryId = ref("all");
 const selectedArchiveId = ref<string>();
 const selectedSnapshotId = ref<string>();
+const selectedSnapshotIds = ref<string[]>([]);
 const activityPanelOpen = ref(false);
 const archivePanelCollapsed = ref(false);
 const snapshotDescription = ref("");
@@ -191,7 +192,7 @@ const syncingArchive = ref(false);
 const syncingAllArchives = ref(false);
 const syncProgress = ref<{ current: number; total: number }>();
 const syncProgressTarget = ref<"current" | "all">();
-const busyAction = ref<"snapshot" | "restore">();
+const busyAction = ref<"snapshot" | "restore" | "bulk-delete">();
 const savingTags = ref(false);
 const savingSnapshotNote = ref(false);
 const lockingSnapshotId = ref<string>();
@@ -388,6 +389,9 @@ const filteredArchives = computed(() => {
 const selectedArchive = computed(() => archives.value.find((archive) => archive.id === selectedArchiveId.value));
 const selectedSnapshot = computed(() => snapshots.value.find((snapshot) => snapshot.id === selectedSnapshotId.value));
 const visibleSnapshots = computed(() => filterTimeline(snapshots.value, snapshotSearch.value, snapshotSort.value, snapshotDevice.value));
+const selectableVisibleSnapshots = computed(() => visibleSnapshots.value.filter(snapshot => !snapshot.locked));
+const selectedVisibleSnapshotIds = computed(() => selectedSnapshotIds.value.filter(id => selectableVisibleSnapshots.value.some(snapshot => snapshot.id === id)));
+const allVisibleSnapshotsSelected = computed(() => selectableVisibleSnapshots.value.length > 0 && selectedVisibleSnapshotIds.value.length === selectableVisibleSnapshots.value.length);
 const syncProgressFraction = computed(() => syncProgress.value ? syncProgress.value.current / syncProgress.value.total : 0);
 const currentSyncProgressFraction = computed(() => syncProgressTarget.value === "current" ? syncProgressFraction.value : 0);
 const allSyncProgressFraction = computed(() => syncProgressTarget.value === "all" ? syncProgressFraction.value : 0);
@@ -1091,6 +1095,63 @@ async function deleteSnapshot(snapshot: SnapshotRecord): Promise<void> {
   }
 }
 
+function toggleVisibleSnapshotSelection(snapshotId: string): void {
+  const snapshot = selectableVisibleSnapshots.value.find(item => item.id === snapshotId);
+  if (!snapshot) return;
+  selectedSnapshotIds.value = selectedSnapshotIds.value.includes(snapshotId)
+    ? selectedSnapshotIds.value.filter(id => id !== snapshotId)
+    : [...selectedSnapshotIds.value, snapshotId];
+}
+
+function toggleSelectAllVisibleSnapshots(): void {
+  selectedSnapshotIds.value = allVisibleSnapshotsSelected.value
+    ? selectedSnapshotIds.value.filter(id => !selectableVisibleSnapshots.value.some(snapshot => snapshot.id === id))
+    : [...new Set([...selectedSnapshotIds.value, ...selectableVisibleSnapshots.value.map(snapshot => snapshot.id)])];
+}
+
+async function deleteSelectedSnapshots(): Promise<void> {
+  const archive = selectedArchive.value;
+  const targets = selectableVisibleSnapshots.value.filter(snapshot => selectedVisibleSnapshotIds.value.includes(snapshot.id));
+  if (!archive || !targets.length || busyAction.value) return;
+  const confirmed = await requestConfirmation(
+    t(isTauriRuntime ? "批量移入回收区" : "批量删除时间节点"),
+    isTauriRuntime
+      ? t("确定将选中的 {count} 个快照移入回收区吗？手动同步并选择删除项后才会同步到云端。", { count: targets.length })
+      : t("确定永久删除选中的 {count} 个时间节点吗？此操作无法撤销。", { count: targets.length }),
+    t(isTauriRuntime ? "移入回收区" : "永久删除"),
+    true,
+  );
+  if (!confirmed) return;
+  busyAction.value = "bulk-delete";
+  const failed: string[] = [];
+  let deleted = 0;
+  try {
+    for (const snapshot of targets) {
+      try {
+        await archiveRepository.deleteSnapshot(archive.id, snapshot.id);
+        deleted++;
+      } catch (error) {
+        failed.push(snapshot.title || formatTime(snapshot.createdAt));
+        reportError(error, { operation: t("批量删除时间节点"), archiveId: archive.id });
+      }
+    }
+    invalidateSnapshotRead(archive.id);
+    await refreshArchives(archive.id);
+    await refreshSnapshots(archive.id);
+    await refreshRepositoryInfo();
+    selectedSnapshotIds.value = [];
+    if (failed.length) {
+      showNotice(t("已处理 {deleted} 项，{failed} 项失败", { deleted, failed: failed.length }), "error");
+    } else {
+      showNotice(t(isTauriRuntime ? "已将 {count} 个快照移入回收区" : "已永久删除 {count} 个时间节点", { count: deleted }));
+    }
+  } catch (error) {
+    reportError(error, { operation: t("批量删除时间节点"), archiveId: archive.id });
+  } finally {
+    busyAction.value = undefined;
+  }
+}
+
 async function toggleSnapshotLock(snapshot: SnapshotRecord): Promise<void> {
   const archive = selectedArchive.value;
   if (!archive || lockingSnapshotId.value) return;
@@ -1382,7 +1443,7 @@ function handleShortcut(event: KeyboardEvent) {
   }
 }
 
-watch(selectedArchiveId, (archiveId) => { activityPanelOpen.value = false; void refreshSnapshots(archiveId); });
+watch(selectedArchiveId, (archiveId) => { selectedSnapshotIds.value = []; activityPanelOpen.value = false; void refreshSnapshots(archiveId); });
 watch(() => cloudSettings.enabled ? cloudSettings.sources.filter((source) => source.syncEnabled).map((source) => source.id) : [], (active, previous) => {
   if (previous.some((id) => !active.includes(id))) void playThemeSound("disconnected");
 });
@@ -1545,7 +1606,13 @@ watch([settingsOpen, createDialogOpen, categoryDialogOpen, cloudSettingsOpen, tu
             <div class="section-title"><div><p class="label">{{ t("版本历史") }}</p><h3>{{ t("时间节点") }}</h3></div></div>
             <div class="snapshot-create"><input v-model="snapshotDescription" maxlength="160" :placeholder="t('输入新存档描述信息（可留空）')" @keydown.enter.prevent="createSnapshotFromDetail" /><button data-tour="snapshot" class="accent" :disabled="busyAction !== undefined" @click="createSnapshotFromDetail"><Plus :size="16" />{{ busyAction === 'snapshot' ? t("创建中") : t("创建新快照") }}</button></div>
             <div class="timeline-toolbar"><label><Search :size="15" /><input v-model="snapshotSearch" type="search" :placeholder="t('搜索快照描述')" /></label><ThemedSelect :model-value="snapshotDevice" :options="timelineDeviceOptions" :label="t('设备来源')" @update:model-value="snapshotDevice = $event || ''" /><ThemedSelect :model-value="snapshotSort" :options="timelineSortOptions" :label="t('时间线排序')" @update:model-value="updateTimelineSort" /></div>
-            <div v-if="visibleSnapshots.length" data-tour="timeline" class="timeline-table"><div class="timeline-table-head"><span>{{ t("备份时间") }}</span><span>{{ t("描述") }}</span><span>{{ t("位置 / 大小") }}</span><span>{{ t("操作") }}</span></div><article v-for="snapshot in labeledSnapshots" :key="snapshot.id" :class="{ selected: selectedSnapshotId === snapshot.id }" tabindex="0" @click="selectedSnapshotId = snapshot.id" @keydown.enter="selectedSnapshotId = snapshot.id"><time>{{ snapshot.timeLabel }}</time><span><b>{{ snapshot.title }}</b><small>{{ snapshot.note || snapshotDetail(snapshot) }}</small></span><span>{{ formatBytes(snapshot.totalBytes) }}<small>{{ deviceLabel(snapshot.deviceId, snapshot.deviceName, knownDeviceNames) }}</small></span><div class="timeline-actions"><button data-tour="lock" class="snapshot-star" :class="{ locked: snapshot.locked }" :disabled="Boolean(lockingSnapshotId) || busyAction !== undefined" :aria-label="snapshot.locked ? t('解锁重要快照') : t('标记为重要快照')" :title="snapshot.locked ? t('重要快照：不会自动清理，点击解锁') : t('标记为重要快照，防止自动清理')" :aria-pressed="Boolean(snapshot.locked)" @click.stop="toggleSnapshotLock(snapshot)"><Star :size="16" :fill="snapshot.locked ? 'currentColor' : 'none'" /></button><button class="info" :class="{ active: activityPanelOpen && selectedSnapshotId === snapshot.id }" :aria-label="t('查看 {time} 的时间节点详情', { time: snapshot.timeLabel })" :title="t('查看 {time} 的时间节点详情', { time: snapshot.timeLabel })" :aria-pressed="activityPanelOpen && selectedSnapshotId === snapshot.id" @click.stop="selectedSnapshotId = snapshot.id; activityPanelOpen = true"><Info :size="16" /></button><button data-tour="restore" :disabled="busyAction !== undefined" :aria-label="t('恢复 {time} 的时间节点', { time: snapshot.timeLabel })" :title="t('恢复 {time} 的时间节点', { time: snapshot.timeLabel })" @click.stop="selectedSnapshotId = snapshot.id; restoreSnapshot()"><RotateCcw :size="16" /><span>{{ t("恢复") }}</span></button><button :disabled="syncingArchive || syncingAllArchives" :aria-label="t('同步 {time} 的时间节点', { time: snapshot.timeLabel })" :title="t('同步 {time} 的时间节点', { time: snapshot.timeLabel })" @click.stop="selectedSnapshotId = snapshot.id; syncSelectedArchive(snapshot.id)"><UploadCloud :size="16" /><span>{{ t("同步") }}</span></button><button class="danger" :disabled="busyAction !== undefined || snapshot.locked || Boolean(lockingSnapshotId)" :aria-label="t('删除 {time} 的时间节点', { time: snapshot.timeLabel })" :title="snapshot.locked ? t('请先解锁重要快照再删除') : t('删除 {time} 的时间节点', { time: snapshot.timeLabel })" @click.stop="deleteSnapshot(snapshot)"><Trash2 :size="16" /></button></div></article></div>
+            <div v-if="visibleSnapshots.length" class="snapshot-bulk-toolbar">
+              <label class="snapshot-select-all"><input type="checkbox" :checked="allVisibleSnapshotsSelected" :indeterminate="selectedVisibleSnapshotIds.length > 0 && !allVisibleSnapshotsSelected" :disabled="!selectableVisibleSnapshots.length || busyAction !== undefined" @change="toggleSelectAllVisibleSnapshots" />{{ t("全选可删除快照") }}</label>
+              <span>{{ t("已选择 {count} 项", { count: selectedVisibleSnapshotIds.length }) }}</span>
+              <button class="danger" :disabled="!selectedVisibleSnapshotIds.length || busyAction !== undefined" @click="deleteSelectedSnapshots"><Trash2 :size="15" />{{ busyAction === 'bulk-delete' ? t("处理中") : t(isTauriRuntime ? "批量移入回收区" : "批量删除") }}</button>
+              <button :disabled="!selectedSnapshotIds.length || busyAction !== undefined" @click="selectedSnapshotIds = []">{{ t("清空选择") }}</button>
+            </div>
+            <div v-if="visibleSnapshots.length" data-tour="timeline" class="timeline-table"><div class="timeline-table-head"><span></span><span>{{ t("备份时间") }}</span><span>{{ t("描述") }}</span><span>{{ t("位置 / 大小") }}</span><span>{{ t("操作") }}</span></div><article v-for="snapshot in labeledSnapshots" :key="snapshot.id" :class="{ selected: selectedSnapshotId === snapshot.id }" tabindex="0" @click="selectedSnapshotId = snapshot.id" @keydown.enter="selectedSnapshotId = snapshot.id"><label class="snapshot-row-select" @click.stop><input type="checkbox" :checked="selectedSnapshotIds.includes(snapshot.id)" :disabled="snapshot.locked || busyAction !== undefined" :title="snapshot.locked ? t('请先解锁重要快照再删除') : t('选择此快照')" @change="toggleVisibleSnapshotSelection(snapshot.id)" /></label><time>{{ snapshot.timeLabel }}</time><span><b>{{ snapshot.title }}</b><small>{{ snapshot.note || snapshotDetail(snapshot) }}</small></span><span>{{ formatBytes(snapshot.totalBytes) }}<small>{{ deviceLabel(snapshot.deviceId, snapshot.deviceName, knownDeviceNames) }}</small></span><div class="timeline-actions"><button data-tour="lock" class="snapshot-star" :class="{ locked: snapshot.locked }" :disabled="Boolean(lockingSnapshotId) || busyAction !== undefined" :aria-label="snapshot.locked ? t('解锁重要快照') : t('标记为重要快照')" :title="snapshot.locked ? t('重要快照：不会自动清理，点击解锁') : t('标记为重要快照，防止自动清理')" :aria-pressed="Boolean(snapshot.locked)" @click.stop="toggleSnapshotLock(snapshot)"><Star :size="16" :fill="snapshot.locked ? 'currentColor' : 'none'" /></button><button class="info" :class="{ active: activityPanelOpen && selectedSnapshotId === snapshot.id }" :aria-label="t('查看 {time} 的时间节点详情', { time: snapshot.timeLabel })" :title="t('查看 {time} 的时间节点详情', { time: snapshot.timeLabel })" :aria-pressed="activityPanelOpen && selectedSnapshotId === snapshot.id" @click.stop="selectedSnapshotId = snapshot.id; activityPanelOpen = true"><Info :size="16" /></button><button data-tour="restore" :disabled="busyAction !== undefined" :aria-label="t('恢复 {time} 的时间节点', { time: snapshot.timeLabel })" :title="t('恢复 {time} 的时间节点', { time: snapshot.timeLabel })" @click.stop="selectedSnapshotId = snapshot.id; restoreSnapshot()"><RotateCcw :size="16" /><span>{{ t("恢复") }}</span></button><button :disabled="syncingArchive || syncingAllArchives" :aria-label="t('同步 {time} 的时间节点', { time: snapshot.timeLabel })" :title="t('同步 {time} 的时间节点', { time: snapshot.timeLabel })" @click.stop="selectedSnapshotId = snapshot.id; syncSelectedArchive(snapshot.id)"><UploadCloud :size="16" /><span>{{ t("同步") }}</span></button><button class="danger" :disabled="busyAction !== undefined || snapshot.locked || Boolean(lockingSnapshotId)" :aria-label="t('删除 {time} 的时间节点', { time: snapshot.timeLabel })" :title="snapshot.locked ? t('请先解锁重要快照再删除') : t('删除 {time} 的时间节点', { time: snapshot.timeLabel })" @click.stop="deleteSnapshot(snapshot)"><Trash2 :size="16" /></button></div></article></div>
             <div v-else class="timeline-empty"><Clock3 :size="25" /><b>{{ t("还没有时间节点") }}</b><p>{{ t("创建首个备份后，可以从这里查看和恢复历史版本。") }}</p><button :disabled="busyAction !== undefined" @click="createSnapshot('初始版本')">{{ t("创建首个备份") }}</button></div>
           </section>
 
