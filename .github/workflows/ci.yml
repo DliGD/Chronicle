@@ -59,3 +59,19 @@ jobs:
       - run: npm run build
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Portable EXE
+        run: npx tauri build --no-bundle
+
+      - name: Package Portable Edition
+        shell: pwsh
+        run: |
+          ../../scripts/package-portable.ps1 -ExecutablePath "src-tauri/target/release/chronicle-desktop.exe" -OutputDirectory "portable-dist"
+
+      - name: Upload Portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chronicle-Windows-Portable
+          path: apps/desktop/portable-dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
