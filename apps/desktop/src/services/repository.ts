@@ -47,9 +47,6 @@ export interface ArchiveRepository {
   ): Promise<SnapshotRecord>;
   updateSnapshotNote(archiveId: string, snapshotId: string, note: string): Promise<SnapshotRecord>;
   deleteSnapshot(archiveId: string, snapshotId: string): Promise<void>;
-  deleteSnapshots(archiveId: string, snapshotIds: string[]): Promise<void>;
-  permanentlyDeleteSnapshot(archiveId: string, snapshotId: string): Promise<void>;
-  permanentlyDeleteSnapshots(archiveId: string, snapshotIds: string[]): Promise<void>;
   setSnapshotLocked(archiveId: string, snapshotId: string, locked: boolean): Promise<SnapshotRecord>;
   restoreSnapshot(archive: ArchiveRecord, snapshot: SnapshotRecord, registryMode?: RegistryRestoreMode): Promise<void>;
 }
@@ -193,18 +190,6 @@ class TauriArchiveRepository implements ArchiveRepository {
 
   deleteSnapshot(archiveId: string, snapshotId: string): Promise<void> {
     return invoke("delete_snapshot", { entryId: archiveId, snapshotId });
-  }
-
-  deleteSnapshots(archiveId: string, snapshotIds: string[]): Promise<void> {
-    return invoke("delete_snapshots", { entryId: archiveId, snapshotIds });
-  }
-
-  permanentlyDeleteSnapshot(archiveId: string, snapshotId: string): Promise<void> {
-    return invoke("permanently_delete_snapshot", { entryId: archiveId, snapshotId });
-  }
-
-  permanentlyDeleteSnapshots(archiveId: string, snapshotIds: string[]): Promise<void> {
-    return invoke("permanently_delete_snapshots", { entryId: archiveId, snapshotIds });
   }
 
   setSnapshotLocked(archiveId: string, snapshotId: string, locked: boolean): Promise<SnapshotRecord> {
