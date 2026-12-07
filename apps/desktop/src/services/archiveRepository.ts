@@ -523,6 +523,18 @@ export class BrowserArchiveRepository {
     database.close();
   }
 
+  async deleteSnapshots(archiveId: string, snapshotIds: string[]): Promise<void> {
+    for (const snapshotId of snapshotIds) await this.deleteSnapshot(archiveId, snapshotId);
+  }
+
+  permanentlyDeleteSnapshot(archiveId: string, snapshotId: string): Promise<void> {
+    return this.deleteSnapshot(archiveId, snapshotId);
+  }
+
+  async permanentlyDeleteSnapshots(archiveId: string, snapshotIds: string[]): Promise<void> {
+    for (const snapshotId of snapshotIds) await this.deleteSnapshot(archiveId, snapshotId);
+  }
+
   async setSnapshotLocked(archiveId: string, snapshotId: string, locked: boolean): Promise<SnapshotRecord> {
     const database = await openDatabase();
     const transaction = database.transaction(SNAPSHOTS, "readwrite");

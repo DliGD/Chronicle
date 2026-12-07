@@ -1367,10 +1367,25 @@ impl LocalRepository {
         snapshot_id: &str,
         reason: &str,
     ) -> Result<()> {
+        self.recover_snapshot_operations()?;
+        self.record_snapshot_deletion(entry_id, snapshot_id, reason)?;
+        self.recover_snapshot_operations()
+    }
+
+    /// Moves several snapshots to the recoverable snapshot recycle area with one
+    /// operation-recovery pass before and after the batch.
+    pub fn delete_snapshots(&self, entry_id: &str, snapshot_ids: &[String]) -> Result<()> {
+        self.recover_snapshot_operations()?;
+        for snapshot_id in snapshot_ids {
+            self.record_snapshot_deletion(entry_id, snapshot_id, "manual")?;
+        }
+        self.recover_snapshot_operations()
+    }
+
+    fn record_snapshot_deletion(&self, entry_id: &str, snapshot_id: &str, reason: &str) -> Result<()> {
         if !matches!(reason, "manual" | "retention" | "sync") {
             return Err(StorageError::InvalidBackupOption("无效删除原因".into()));
         }
-        self.recover_snapshot_operations()?;
         if self
             .list_snapshot_deletions()?
             .iter()
@@ -1409,8 +1424,49 @@ impl LocalRepository {
             )?),
         };
         self.write_snapshot_deletion(&deletion)?;
-        self.recover_snapshot_operations()?;
         Ok(())
+    }
+
+    /// Permanently deletes local snapshots without creating recycle-area records.
+    pub fn permanently_delete_snapshots(&self, entry_id: &str, snapshot_ids: &[String]) -> Result<()> {
+        self.recover_snapshot_operations()?;
+        let mut timeline = self.list_snapshots(entry_id)?;
+        let mut targets = Vec::with_capacity(snapshot_ids.len());
+        let mut seen = std::collections::HashSet::new();
+
+        for snapshot_id in snapshot_ids {
+            if !seen.insert(snapshot_id) {
+                continue;
+            }
+            let snapshot = timeline
+                .iter()
+                .find(|snapshot| snapshot.id == *snapshot_id)
+                .ok_or_else(|| StorageError::SnapshotNotFound(snapshot_id.clone()))?;
+            if snapshot.locked {
+                return Err(StorageError::SnapshotLocked);
+            }
+            if !self.verify_snapshot(snapshot_id)? {
+                return Err(StorageError::IntegrityMismatch);
+            }
+            targets.push((snapshot.id.clone(), self.entry_dir(entry_id)?.join(&snapshot.archive_name)));
+        }
+
+        for (_, archive_path) in &targets {
+            match fs::remove_file(archive_path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+
+        let removed: std::collections::HashSet<String> =
+            targets.into_iter().map(|(snapshot_id, _)| snapshot_id).collect();
+        timeline.retain(|snapshot| !removed.contains(&snapshot.id));
+        self.refresh_catalog_entry(entry_id, &timeline)
+    }
+
+    pub fn permanently_delete_snapshot(&self, entry_id: &str, snapshot_id: &str) -> Result<()> {
+        self.permanently_delete_snapshots(entry_id, &[snapshot_id.to_string()])
     }
 
     fn snapshot_operations_dir(&self) -> PathBuf {

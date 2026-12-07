@@ -243,4 +243,11 @@ export const workspaceMessages: Record<string, string> = {
   "已将 {count} 个快照移入回收区": "Moved {count} snapshots to the recycle bin",
   "已永久删除 {count} 个时间节点": "Permanently deleted {count} snapshots",
   "处理中": "Processing",
+  "将永久删除 {time} 的本地快照文件，不会移入快照回收区，且无法恢复。": "Permanently delete the local snapshot from {time}. It will not enter the snapshot recycle area and cannot be recovered.",
+  "永久删除": "Delete permanently",
+  "时间节点已永久删除": "Snapshot permanently deleted",
+  "批量永久删除时间节点": "Permanently delete selected snapshots",
+  "确定永久删除选中的 {count} 个本地快照文件吗？这些快照不会进入回收区，且无法恢复。": "Permanently delete the {count} selected local snapshot files? They will not enter the recycle area and cannot be recovered.",
+  "批量永久删除": "Permanently delete selected",
+  "永久删除 {time} 的本地快照": "Permanently delete the local snapshot from {time}",
 };
