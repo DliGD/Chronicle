@@ -1357,6 +1357,49 @@ impl LocalRepository {
         self.delete_snapshot_with_reason(entry_id, snapshot_id, "manual")
     }
 
+    /// Permanently deletes one active snapshot without placing its archive in recovery.
+    ///
+    /// The catalog is updated only after the archive has been verified and the snapshot is
+    /// confirmed unlocked. A rollback restores the catalog if removing the archive fails.
+    ///
+    /// # Errors
+    /// Returns an error when the snapshot is missing, locked, corrupt, or storage I/O fails.
+    pub fn permanently_delete_snapshot(&self, entry_id: &str, snapshot_id: &str) -> Result<()> {
+        self.recover_snapshot_operations()?;
+        let timeline = self.list_snapshots(entry_id)?;
+        let snapshot = timeline
+            .iter()
+            .find(|snapshot| snapshot.id == snapshot_id)
+            .cloned()
+            .ok_or_else(|| StorageError::SnapshotNotFound(snapshot_id.into()))?;
+        if snapshot.locked {
+            return Err(StorageError::SnapshotLocked);
+        }
+        if !self.verify_snapshot(snapshot_id)? {
+            return Err(StorageError::IntegrityMismatch);
+        }
+        validate_snapshot_filename(&snapshot.archive_name)?;
+
+        let archive = self.entry_dir(entry_id)?.join(&snapshot.archive_name);
+        let remaining = timeline
+            .iter()
+            .filter(|item| item.id != snapshot_id)
+            .cloned()
+            .collect::<Vec<_>>();
+        self.refresh_catalog_entry(entry_id, &remaining)?;
+        match fs::remove_file(&archive) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                // Restore the original timeline if the file could not be removed.
+                let rollback = self.refresh_catalog_entry(entry_id, &timeline);
+                match rollback {
+                    Ok(()) => Err(error.into()),
+                    Err(rollback_error) => Err(rollback_error),
+                }
+            }
+        }
+    }
+
     /// Records a manual or retention deletion before moving its verified archive.
     ///
     /// # Errors
@@ -4007,6 +4050,48 @@ mod tests {
         repository.delete_snapshot(&entry.id, &snapshot.id).unwrap();
         assert!(repository.list_snapshots(&entry.id).unwrap().is_empty());
         assert!(!archive.exists());
+    }
+
+    #[test]
+    fn permanently_deleting_snapshot_removes_file_and_catalog_without_recovery_record() {
+        let workspace = tempfile::tempdir().unwrap();
+        let source = workspace.path().join("save.dat");
+        fs::write(&source, b"save").unwrap();
+        let repository = LocalRepository::open(workspace.path().join("Chronicle")).unwrap();
+        let entry = repository.add_entry(&source, Some("Save"), None).unwrap();
+        let snapshot = repository
+            .create_snapshot(&entry.id, "permanent", "test", false)
+            .unwrap();
+        let archive = repository.entry_dir(&entry.id).unwrap().join(&snapshot.archive_name);
+        assert!(archive.is_file());
+
+        repository.permanently_delete_snapshot(&entry.id, &snapshot.id).unwrap();
+
+        assert!(!archive.exists());
+        assert!(repository.list_snapshots(&entry.id).unwrap().is_empty());
+        assert!(repository.list_snapshot_deletions().unwrap().is_empty());
+    }
+
+    #[test]
+    fn permanently_deleting_locked_snapshot_is_rejected_without_changing_file_or_catalog() {
+        let workspace = tempfile::tempdir().unwrap();
+        let source = workspace.path().join("save.dat");
+        fs::write(&source, b"save").unwrap();
+        let repository = LocalRepository::open(workspace.path().join("Chronicle")).unwrap();
+        let entry = repository.add_entry(&source, Some("Save"), None).unwrap();
+        let snapshot = repository
+            .create_snapshot(&entry.id, "important", "test", false)
+            .unwrap();
+        repository.set_snapshot_locked(&entry.id, &snapshot.id, true).unwrap();
+        let archive = repository.entry_dir(&entry.id).unwrap().join(&snapshot.archive_name);
+
+        assert!(matches!(
+            repository.permanently_delete_snapshot(&entry.id, &snapshot.id),
+            Err(super::StorageError::SnapshotLocked)
+        ));
+        assert!(archive.is_file());
+        assert_eq!(repository.list_snapshots(&entry.id).unwrap().len(), 1);
+        assert!(repository.list_snapshot_deletions().unwrap().is_empty());
     }
 
     #[test]

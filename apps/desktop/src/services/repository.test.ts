@@ -66,6 +66,8 @@ describe("desktop repository adapter", () => {
     });
     await archiveRepository.deleteSnapshot("entry-1", "snapshot-1");
     expect(invoke).toHaveBeenLastCalledWith("delete_snapshot", { entryId: "entry-1", snapshotId: "snapshot-1" });
+    await archiveRepository.permanentlyDeleteSnapshot("entry-1", "snapshot-1");
+    expect(invoke).toHaveBeenLastCalledWith("permanently_delete_snapshot", { entryId: "entry-1", snapshotId: "snapshot-1" });
   });
 
   it("serializes registry sources without confusing them with files and passes exclusions and restore mode", async () => {

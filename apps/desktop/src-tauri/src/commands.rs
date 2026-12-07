@@ -841,6 +841,18 @@ pub fn delete_snapshot(
 }
 
 #[tauri::command(async)]
+pub fn permanently_delete_snapshot(
+    state: State<'_, AppState>,
+    entry_id: String,
+    snapshot_id: String,
+) -> Result<(), String> {
+    let repository = state.repository.lock().map_err(|_| state_error())?;
+    repository
+        .permanently_delete_snapshot(&entry_id, &snapshot_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
 pub fn set_snapshot_locked(
     state: State<'_, AppState>,
     entry_id: String,

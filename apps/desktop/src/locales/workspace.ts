@@ -235,6 +235,7 @@ export const workspaceMessages: Record<string, string> = {
   "清空选择": "Clear selection",
   "选择此快照": "Select this snapshot",
   "批量移入回收区": "Move selected to recycle bin",
+  "批量永久删除": "Permanently delete selected",
   "批量删除": "Delete selected",
   "批量删除时间节点": "Bulk delete snapshots",
   "确定将选中的 {count} 个快照移入回收区吗？手动同步并选择删除项后才会同步到云端。": "Move the {count} selected snapshots to the recycle bin? They will sync to the cloud only after manual sync and selecting the items to delete.",

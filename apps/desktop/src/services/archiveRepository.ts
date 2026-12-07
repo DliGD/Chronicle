@@ -523,6 +523,12 @@ export class BrowserArchiveRepository {
     database.close();
   }
 
+  permanentlyDeleteSnapshot(archiveId: string, snapshotId: string): Promise<void> {
+    // Browser snapshots are already stored in IndexedDB; permanent deletion is the same
+    // local record removal used by the browser-only delete action.
+    return this.deleteSnapshot(archiveId, snapshotId);
+  }
+
   async setSnapshotLocked(archiveId: string, snapshotId: string, locked: boolean): Promise<SnapshotRecord> {
     const database = await openDatabase();
     const transaction = database.transaction(SNAPSHOTS, "readwrite");

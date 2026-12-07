@@ -199,6 +199,7 @@ pub fn run() {
             commands::update_snapshot_note,
             commands::set_snapshot_locked,
             commands::delete_snapshot,
+            commands::permanently_delete_snapshot,
             commands::verify_snapshot,
             backup_health::start_backup_health_check,
             backup_health::cancel_backup_health_check,
