@@ -3775,9 +3775,7 @@ mod tests {
         let root = temp.path().join("repo");
         let repository = super::LocalRepository::open(&root).unwrap();
         let entry = repository.add_entry(&source, None, None).unwrap();
-        let snapshot = repository
-            .create_snapshot(&entry.id, "important", "test", false)
-            .unwrap();
+        let snapshot = repository.create_snapshot(&entry.id, "important", "test", false).unwrap();
         assert!(!snapshot.locked);
         repository
             .set_snapshot_locked(&entry.id, &snapshot.id, true)
@@ -4059,9 +4057,7 @@ mod tests {
         fs::write(&source, b"save").unwrap();
         let repository = LocalRepository::open(workspace.path().join("Chronicle")).unwrap();
         let entry = repository.add_entry(&source, Some("Save"), None).unwrap();
-        let snapshot = repository
-            .create_snapshot(&entry.id, "permanent", "test", false)
-            .unwrap();
+        let snapshot = repository.create_snapshot(&entry.id, "permanent", "test", false).unwrap();
         let archive = repository.entry_dir(&entry.id).unwrap().join(&snapshot.archive_name);
         assert!(archive.is_file());
 
@@ -4079,9 +4075,7 @@ mod tests {
         fs::write(&source, b"save").unwrap();
         let repository = LocalRepository::open(workspace.path().join("Chronicle")).unwrap();
         let entry = repository.add_entry(&source, Some("Save"), None).unwrap();
-        let snapshot = repository
-            .create_snapshot(&entry.id, "important", "test", false)
-            .unwrap();
+        let snapshot = repository.create_snapshot(&entry.id, "important", "test", false).unwrap();
         repository.set_snapshot_locked(&entry.id, &snapshot.id, true).unwrap();
         let archive = repository.entry_dir(&entry.id).unwrap().join(&snapshot.archive_name);
 
