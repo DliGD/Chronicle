@@ -4062,10 +4062,15 @@ mod tests {
         let snapshot = repository
             .create_snapshot(&entry.id, "permanent", "test", false)
             .unwrap();
-        let archive = repository.entry_dir(&entry.id).unwrap().join(&snapshot.archive_name);
+        let archive = repository
+            .entry_dir(&entry.id)
+            .unwrap()
+            .join(&snapshot.archive_name);
         assert!(archive.is_file());
 
-        repository.permanently_delete_snapshot(&entry.id, &snapshot.id).unwrap();
+        repository
+            .permanently_delete_snapshot(&entry.id, &snapshot.id)
+            .unwrap();
 
         assert!(!archive.exists());
         assert!(repository.list_snapshots(&entry.id).unwrap().is_empty());
@@ -4082,8 +4087,13 @@ mod tests {
         let snapshot = repository
             .create_snapshot(&entry.id, "important", "test", false)
             .unwrap();
-        repository.set_snapshot_locked(&entry.id, &snapshot.id, true).unwrap();
-        let archive = repository.entry_dir(&entry.id).unwrap().join(&snapshot.archive_name);
+        repository
+            .set_snapshot_locked(&entry.id, &snapshot.id, true)
+            .unwrap();
+        let archive = repository
+            .entry_dir(&entry.id)
+            .unwrap()
+            .join(&snapshot.archive_name);
 
         assert!(matches!(
             repository.permanently_delete_snapshot(&entry.id, &snapshot.id),
