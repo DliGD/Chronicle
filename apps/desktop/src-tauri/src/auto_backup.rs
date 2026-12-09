@@ -715,13 +715,8 @@ mod tests {
             outcome,
             super::AutomaticSnapshotOutcome::Created(_)
         ));
-        let unchanged = super::create_auto_backup_snapshot(
-            &repository,
-            &entry.id,
-            None,
-            &|| true,
-        )
-        .unwrap();
+        let unchanged =
+            super::create_auto_backup_snapshot(&repository, &entry.id, None, &|| true).unwrap();
         assert!(matches!(
             unchanged,
             super::AutomaticSnapshotOutcome::Unchanged
