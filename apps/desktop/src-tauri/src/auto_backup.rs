@@ -233,9 +233,12 @@ impl AutoBackupManager {
                     }
                     let can_commit = || {
                         live_generation.load(Ordering::SeqCst) == generation
-                            && suppressions.lock().ok().is_some_and(|mut values| {
-                                !is_restore_suppressed(&mut values, &entry_id, Instant::now())
-                            })
+                            && suppressions
+                                .lock()
+                                .ok()
+                                .is_some_and(|mut values| {
+                                    !is_restore_suppressed(&mut values, &entry_id, Instant::now())
+                                })
                     };
                     if !can_commit() {
                         continue;
@@ -715,10 +718,7 @@ mod tests {
             true
         })
         .unwrap();
-        assert!(matches!(
-            outcome,
-            super::AutomaticSnapshotOutcome::Created(_)
-        ));
+        assert!(matches!(outcome, super::AutomaticSnapshotOutcome::Created(_)));
         let unchanged = super::create_auto_backup_snapshot(
             &repository,
             &entry.id,
@@ -726,10 +726,7 @@ mod tests {
             &|| true,
         )
         .unwrap();
-        assert!(matches!(
-            unchanged,
-            super::AutomaticSnapshotOutcome::Unchanged
-        ));
+        assert!(matches!(unchanged, super::AutomaticSnapshotOutcome::Unchanged));
         assert_eq!(
             repository
                 .lock()
