@@ -207,6 +207,53 @@ fn emit_auto_backup_result(
 }
 
 impl AutoBackupManager {
+    fn start_interval_monitors(
+        &self,
+        generation: u64,
+        retention: Option<usize>,
+        intervals: Vec<(String, u32)>,
+    ) {
+        for (entry_id, interval_minutes) in intervals {
+            let live_generation = self.generation.clone();
+            let repository = self.repository.clone();
+            let app = self.app.clone();
+            let suppressions = self.restore_suppressions.clone();
+            thread::spawn(move || {
+                let interval_seconds = u64::from(interval_minutes) * 60;
+                while live_generation.load(Ordering::SeqCst) == generation {
+                    // Sleep in short increments so a configuration refresh stops this worker promptly.
+                    for _ in 0..interval_seconds {
+                        if live_generation.load(Ordering::SeqCst) != generation {
+                            return;
+                        }
+                        thread::sleep(Duration::from_secs(1));
+                    }
+                    if live_generation.load(Ordering::SeqCst) != generation {
+                        return;
+                    }
+                    let can_commit = || {
+                        live_generation.load(Ordering::SeqCst) == generation
+                            && suppressions.lock().ok().is_some_and(|mut values| {
+                                !is_restore_suppressed(&mut values, &entry_id, Instant::now())
+                            })
+                    };
+                    if !can_commit() {
+                        continue;
+                    }
+                    let result = create_auto_backup_snapshot(
+                        &repository,
+                        &entry_id,
+                        retention,
+                        &can_commit,
+                    );
+                    if live_generation.load(Ordering::SeqCst) == generation {
+                        emit_auto_backup_result(&app, entry_id.clone(), result);
+                    }
+                }
+            });
+        }
+    }
+
     fn start_game_monitor(&self, generation: u64, retention: Option<usize>) {
         let games = self.games.clone();
         let live_generation = self.generation.clone();
@@ -439,6 +486,16 @@ impl AutoBackupManager {
             .into_iter()
             .filter(|entry| entry.auto_backup_enabled)
             .collect();
+        let mut interval_entries = Vec::new();
+        let mut watcher_entries = Vec::new();
+        for entry in &entries {
+            let config = triggers.entries.get(&entry.id).cloned().unwrap_or_default();
+            if config.mode == crate::backup_automation::TriggerMode::Interval {
+                interval_entries.push((entry.id.clone(), config.interval_minutes));
+            } else {
+                watcher_entries.push(entry.clone());
+            }
+        }
         for entry in &entries {
             let config = triggers.entries.get(&entry.id).cloned().unwrap_or_default();
             if config.mode == crate::backup_automation::TriggerMode::GameExit {
@@ -479,7 +536,8 @@ impl AutoBackupManager {
         if !self.games.lock().map_err(|e| e.to_string())?.is_empty() {
             self.start_game_monitor(generation, retention);
         }
-        for entry in entries.clone() {
+        self.start_interval_monitors(generation, retention, interval_entries);
+        for entry in watcher_entries.clone() {
             for source in &entry.sources {
                 if source.kind == EntryKind::Registry {
                     continue;
@@ -488,7 +546,7 @@ impl AutoBackupManager {
                 if !path.exists() {
                     continue;
                 }
-                let roots = entries.clone();
+                let roots = watcher_entries.clone();
                 let repository = self.repository.clone();
                 let pending = self.pending.clone();
                 let restore_suppressions = self.restore_suppressions.clone();
@@ -660,6 +718,17 @@ mod tests {
         assert!(matches!(
             outcome,
             super::AutomaticSnapshotOutcome::Created(_)
+        ));
+        let unchanged = super::create_auto_backup_snapshot(
+            &repository,
+            &entry.id,
+            None,
+            &|| true,
+        )
+        .unwrap();
+        assert!(matches!(
+            unchanged,
+            super::AutomaticSnapshotOutcome::Unchanged
         ));
         assert_eq!(
             repository

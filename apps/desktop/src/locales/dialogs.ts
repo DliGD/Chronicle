@@ -267,7 +267,7 @@ export const dialogMessages: Record<string, string> = {
   "“仅本地”保存在这台电脑；“本地与云端”允许同步到已配置的同步源。没有配置云端时也可以先保留本地。": "“Local only” stores data on this computer. “Local and cloud” allows sync to configured sources. You can keep data local before setting up cloud storage.",
   "继续": "Continue",
   "两个独立的自动化开关": "Two independent automation options",
-  "自动备份：文件变化后创建快照。自动上传：新快照生成后上传。两项一起开启才是全自动；也可以都保持关闭。": "Automatic backup creates snapshots when files change. Automatic upload uploads new snapshots. Enable both for full automation, or leave both off.",
+  "自动备份：按所选触发方式创建快照。自动上传：新快照生成后上传。两项一起开启才是全自动；也可以都保持关闭。": "Automatic backup creates snapshots using the selected trigger. Automatic upload uploads new snapshots. Enable both for full automation, or leave both off.",
   "我已了解": "Got it",
   "保存你的第一个存档": "Save your first archive",
   "点击创建。“创建后立即备份”会保存第一份快照；是否自动上传取决于刚才选择的设置。": "Click Create. “Back up immediately after creation” saves the first snapshot. Automatic upload depends on the settings you just chose.",

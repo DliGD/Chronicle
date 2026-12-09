@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Files, Gamepad2 } from "@lucide/vue";
+import { Clock, Files, Gamepad2 } from "@lucide/vue";
 import { t } from "../services/i18n";
 import {
   backupAutomationLabel,
@@ -67,6 +67,13 @@ async function running() {
           :checked="modelValue.mode === 'game_exit'"
           @change="update({ mode: 'game_exit' })"
         /><Gamepad2 :size="16" aria-hidden="true" />{{ t("游戏退出后") }}</label
+      ><label :class="{ selected: modelValue.mode === 'interval' }"
+        ><input
+          type="radio"
+          name="backup-trigger"
+          :checked="modelValue.mode === 'interval'"
+          @change="update({ mode: 'interval' })"
+        /><Clock :size="16" aria-hidden="true" />{{ t("按时间间隔") }}</label
       >
     </div>
     <template v-if="modelValue.mode === 'game_exit'">
@@ -111,6 +118,20 @@ async function running() {
         t("内容没有变化时不会新增快照；注册表也可随游戏退出备份。")
       }}</small>
     </template>
+    <template v-if="modelValue.mode === 'interval'">
+      <label class="interval-field">
+        {{ t("每隔（分钟）") }}
+        <input
+          type="number"
+          min="1"
+          max="4294967295"
+          step="1"
+          :value="modelValue.intervalMinutes"
+          @input="update({ intervalMinutes: Number(($event.target as HTMLInputElement).value) })"
+        />
+      </label>
+      <small>{{ t("到达设定间隔后检查存档；内容有变化才创建快照。默认 5 分钟。") }}</small>
+    </template>
     <small v-if="!backupAutomationSupported()">{{
       t("仅 Windows 桌面版可用")
     }}</small>
@@ -129,7 +150,7 @@ async function running() {
   font-size: 11px;
 }
 legend { padding: 0 0 8px; color: var(--text-2); font-size: 10px; font-weight: 700; }
-.trigger-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.trigger-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .trigger-modes label { position: relative; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-weight: 650; }
 .trigger-modes label.selected { color: var(--primary-dark); background: var(--primary-soft); border-color: var(--primary); }
 .trigger-modes label:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -172,6 +193,10 @@ input[type="number"] {
 }
 input[type="number"] {
   width: 85px;
+}
+.interval-field {
+  justify-content: space-between;
+  max-width: 240px;
 }
 button {
   cursor: pointer;

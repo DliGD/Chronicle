@@ -60,7 +60,7 @@ export const tutorialViews: Partial<Record<TutorialStep, TutorialView>> = {
   sources: { target: "sources", get title() { return t("选择需要保护的内容"); }, get body() { return t("添加一个文件或文件夹。可组合多个来源；取消文件选择不会丢失当前进度。"); }, stage: 3, mode: "form" },
   name: { target: "name", get title() { return t("给存档起个名字"); }, get body() { return t("例如“游戏进度”或“工作配置”。名称便于查找，不会重命名原始文件。"); }, stage: 3, mode: "form", get primaryLabel() { return t("名称已填好"); } },
   storage: { target: "storage", get title() { return t("决定保存到哪里"); }, get body() { return t("“仅本地”保存在这台电脑；“本地与云端”允许同步到已配置的同步源。没有配置云端时也可以先保留本地。"); }, stage: 4, mode: "form", get primaryLabel() { return t("继续"); } },
-  automation: { target: "automation", get title() { return t("两个独立的自动化开关"); }, get body() { return t("自动备份：文件变化后创建快照。自动上传：新快照生成后上传。两项一起开启才是全自动；也可以都保持关闭。"); }, stage: 4, mode: "form", get primaryLabel() { return t("我已了解"); } },
+  automation: { target: "automation", get title() { return t("两个独立的自动化开关"); }, get body() { return t("自动备份：按所选触发方式创建快照。自动上传：新快照生成后上传。两项一起开启才是全自动；也可以都保持关闭。"); }, stage: 4, mode: "form", get primaryLabel() { return t("我已了解"); } },
   "create-submit": { target: "create-submit", get title() { return t("保存你的第一个存档"); }, get body() { return t("点击创建。“创建后立即备份”会保存第一份快照；是否自动上传取决于刚才选择的设置。"); }, stage: 4, mode: "action" },
   snapshot: { target: "snapshot", get title() { return t("保存一个时间节点"); }, get body() { return t("点击创建快照，保存当前内容。如果正在生成初始快照，请稍候。也可以先跳过这一步。"); }, stage: 5, mode: "action", get primaryLabel() { return t("暂不备份"); } },
   timeline: { target: "timeline", get title() { return t("每份快照都是一个历史状态"); }, get body() { return t("这里按时间列出快照，可查看描述、变更和大小。今后随时可以回来找到需要的版本。"); }, stage: 5, mode: "explain", get primaryLabel() { return t("知道了"); } },

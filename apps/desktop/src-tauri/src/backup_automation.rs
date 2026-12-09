@@ -8,6 +8,7 @@ pub enum TriggerMode {
     #[default]
     FileChange,
     GameExit,
+    Interval,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -16,6 +17,11 @@ pub struct BackupTriggerConfig {
     pub mode: TriggerMode,
     pub executable_path: Option<String>,
     pub quiet_seconds: u16,
+    #[serde(default = "default_interval_minutes")]
+    pub interval_minutes: u32,
+}
+fn default_interval_minutes() -> u32 {
+    5
 }
 impl Default for BackupTriggerConfig {
     fn default() -> Self {
@@ -23,6 +29,7 @@ impl Default for BackupTriggerConfig {
             mode: TriggerMode::FileChange,
             executable_path: None,
             quiet_seconds: 5,
+            interval_minutes: default_interval_minutes(),
         }
     }
 }
@@ -30,6 +37,9 @@ impl BackupTriggerConfig {
     pub fn validate(&self) -> Result<(), String> {
         if !(1..=300).contains(&self.quiet_seconds) {
             return Err("backup_invalid_quiet_seconds".into());
+        }
+        if self.mode == TriggerMode::Interval && self.interval_minutes == 0 {
+            return Err("backup_invalid_interval_minutes".into());
         }
         if self.mode == TriggerMode::GameExit {
             let path = Path::new(
@@ -65,6 +75,7 @@ pub fn load_triggers(root: &Path) -> Result<TriggerDocument, String> {
             if document.format_version != 1
                 || document.entries.values().any(|c| {
                     !(1..=300).contains(&c.quiet_seconds)
+                        || (c.mode == TriggerMode::Interval && c.interval_minutes == 0)
                         || (c.mode == TriggerMode::GameExit
                             && c.executable_path.as_deref().is_none_or(str::is_empty))
                 })
@@ -140,7 +151,19 @@ mod tests {
         std::fs::write(dir.path().join("config/backup-automation.json"), "broken").unwrap();
         assert!(load_triggers(dir.path()).is_err());
         assert_eq!(BackupTriggerConfig::default().mode, TriggerMode::FileChange);
+        assert_eq!(BackupTriggerConfig::default().interval_minutes, 5);
     }
+    #[test]
+    fn older_trigger_configs_default_to_five_minute_interval_value() {
+        let config: BackupTriggerConfig = serde_json::from_value(serde_json::json!({
+            "mode": "file_change",
+            "executablePath": null,
+            "quietSeconds": 5
+        }))
+        .unwrap();
+        assert_eq!(config.interval_minutes, 5);
+    }
+
     #[test]
     fn exit_trigger_requires_real_absolute_executable_and_valid_delay() {
         let dir = tempfile::tempdir().unwrap();
@@ -149,6 +172,7 @@ mod tests {
             mode: TriggerMode::GameExit,
             executable_path: Some(exe.display().to_string()),
             quiet_seconds: 5,
+            interval_minutes: 5,
         };
         assert!(config.validate().is_err());
         std::fs::write(&exe, "test fixture").unwrap();
@@ -158,6 +182,12 @@ mod tests {
         config.quiet_seconds = 301;
         assert!(config.validate().is_err());
         config.quiet_seconds = 5;
+        config.interval_minutes = 0;
+        assert!(config.validate().is_ok());
+        config.mode = TriggerMode::Interval;
+        assert!(config.validate().is_err());
+        config.interval_minutes = 5;
+        config.mode = TriggerMode::GameExit;
         config.executable_path = Some("game.exe".into());
         assert!(config.validate().is_err());
     }

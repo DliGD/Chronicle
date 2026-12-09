@@ -2,9 +2,10 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n";
 export type BackupTriggerConfig = {
-  mode: "file_change" | "game_exit";
+  mode: "file_change" | "game_exit" | "interval";
   executablePath: string | null;
   quietSeconds: number;
+  intervalMinutes: number;
 };
 export type BackupRuntimeStatus = {
   entryId: string;
@@ -16,6 +17,7 @@ export const defaultBackupTrigger = (): BackupTriggerConfig => ({
   mode: "file_change",
   executablePath: null,
   quietSeconds: 5,
+  intervalMinutes: 5,
 });
 export const backupAutomationSupported = () =>
   isTauri() && navigator.userAgent.includes("Windows");
@@ -28,6 +30,13 @@ export function validateBackupTrigger(
     config.quietSeconds > 300
   )
     return "backup_invalid_quiet_seconds";
+  if (
+    config.mode === "interval" &&
+    (!Number.isInteger(config.intervalMinutes) ||
+      config.intervalMinutes < 1 ||
+      config.intervalMinutes > 4_294_967_295)
+  )
+    return "backup_invalid_interval_minutes";
   if (config.mode === "game_exit") {
     if (!config.executablePath) return "backup_executable_required";
     if (!/^(?:[a-z]:[\\/]|\\\\).+\.exe$/i.test(config.executablePath))
@@ -85,6 +94,7 @@ export function backupAutomationLabel(code: string): string {
     backup_invalid_executable: "请选择完整的 .exe 路径",
     backup_executable_unavailable: "游戏程序不可访问，请重新选择",
     backup_invalid_quiet_seconds: "静默时间必须为 1–300 秒",
+    backup_invalid_interval_minutes: "备份间隔必须为正整数分钟",
     backup_config_corrupt: "自动备份配置损坏，请检查本机配置",
     backup_process_unknown: "无法确认游戏是否退出，暂不备份",
     backup_settle_timeout: "存档持续写入，已停止本次自动备份",

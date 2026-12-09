@@ -44,6 +44,18 @@ describe("backup automation", () => {
       validateBackupTrigger({ ...defaultBackupTrigger(), quietSeconds: 301 }),
     ).toBe("backup_invalid_quiet_seconds");
   });
+  it("defaults interval backups to five minutes and validates custom intervals", () => {
+    expect(defaultBackupTrigger().intervalMinutes).toBe(5);
+    expect(
+      validateBackupTrigger({ ...defaultBackupTrigger(), mode: "interval", intervalMinutes: 1 }),
+    ).toBeNull();
+    expect(
+      validateBackupTrigger({ ...defaultBackupTrigger(), mode: "interval", intervalMinutes: 0 }),
+    ).toBe("backup_invalid_interval_minutes");
+    expect(
+      validateBackupTrigger({ ...defaultBackupTrigger(), mode: "interval", intervalMinutes: 1.5 }),
+    ).toBe("backup_invalid_interval_minutes");
+  });
   it("ignores runtime events from an earlier configuration", () => {
     const current = {
       entryId: "a",
